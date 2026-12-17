@@ -12,7 +12,8 @@ Google currently distributes Linux builds of **Antigravity App** and **Antigravi
 
 ## Features
 
-- **Full lifecycle management:** `install`, `update`, `check`, `status`, `rollback`, `timer`, `doctor`, and `uninstall` for both **Antigravity App** and **Antigravity IDE**.
+- **Full lifecycle management:** `install`, `update`, `self-update`, `check`, `status`, `rollback`, `timer`, `doctor`, and `uninstall` for both **Antigravity App** and **Antigravity IDE**.
+- **Self-updating via GitHub Releases:** `antigravity-updater` detects new GitHub releases of itself, atomically updates managed installs with import verification & automatic rollback, and integrates into `update` and the daily background timer.
 - **Zero-`sudo`, XDG-native, immutable-distro friendly:** Installs cleanly under `~/.local/opt/`, `~/.local/bin/`, `~/.local/share/applications/`, and `~/.local/share/icons/hicolor/`. Works identically on Fedora, Arch, Debian, Ubuntu, openSUSE, Mint, Pop!_OS, Silverblue, Kinoite, Bazzite, and SteamOS.
 - **Both `x86_64` and `arm64` (`aarch64`):** Automatically detects CPU architecture and fetches official releases directly from `https://antigravity.google/download?os=linux`.
 - **Safe atomic updates + 1-command rollback:** Stages on the same filesystem with `flock` locking and tar-slip path traversal validation, swaps atomically (safe even while Antigravity is open), and keeps the previous version in `.prev` for instant `rollback`.
@@ -80,9 +81,13 @@ antigravity-updater install app
 antigravity-updater install ide
 antigravity-updater install all --pin
 
-# Atomically update installed Antigravity apps
+# Atomically update installed Antigravity apps (and self-update the updater)
 antigravity-updater update
 antigravity-updater update app --force
+
+# Check or apply updates for antigravity-updater itself from GitHub Releases
+antigravity-updater self-update --check
+antigravity-updater self-update
 
 # Check installed vs latest versions (supports --json for Waybar/scripts)
 antigravity-updater check
@@ -120,6 +125,7 @@ Optional user config lives at `~/.config/antigravity-updater/config.json`:
 ```json
 {
   "keep_rollback": true,
+  "auto_self_update": true,
   "pin_gnome_dash": false,
   "wayland_ozone_hint": true,
   "extra_flags": {

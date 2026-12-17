@@ -37,6 +37,7 @@ from .installer import (
 )
 from .notify import send_notification
 from .scheduler import disable_timer, enable_timer, timer_status
+from .self_update import fetch_latest_self_release, is_managed_install, run_self_update
 from .upstream import download_file, fetch_latest_releases, is_newer
 
 
@@ -155,6 +156,22 @@ def cmd_install(args: argparse.Namespace, paths: Paths) -> int:
 
 def cmd_update(args: argparse.Namespace, paths: Paths) -> int:
     cfg = load_config(paths)
+    if not args.no_self_update and bool(cfg.get("auto_self_update", True)):
+        try:
+            self_res = run_self_update(paths, quiet=False)
+            if self_res["status"] == "updated":
+                print(
+                    f"[OK] antigravity-updater self-updated: "
+                    f"{self_res['before']} -> {self_res['after']}"
+                )
+            elif self_res["status"] == "unmanaged":
+                print(
+                    f"[INFO] New antigravity-updater release available: "
+                    f"v{self_res['after']} ({self_res['url']})"
+                )
+        except Exception as exc:
+            print(f"[WARN] Skipped updater self-check: {exc}", file=sys.stderr)
+
     targets = _resolve_targets(args.target, paths, installed_only=(args.target == "all"))
     _perform_install_or_update(
         paths,
@@ -164,6 +181,42 @@ def cmd_update(args: argparse.Namespace, paths: Paths) -> int:
         pin=args.pin,
         keep_rollback=not args.no_rollback and bool(cfg.get("keep_rollback", True)),
     )
+    return 0
+
+
+def cmd_self_update(args: argparse.Namespace, paths: Paths) -> int:
+    rel = fetch_latest_self_release()
+    if args.check:
+        latest = rel.version if rel else None
+        payload = {
+            "installed": __version__,
+            "latest": latest,
+            "update_available": is_newer(latest, __version__),
+            "managed_install": is_managed_install(paths),
+            "url": rel.html_url if rel else None,
+        }
+        if args.json:
+            print(json.dumps(payload, indent=2))
+            return 0
+        lat_s = latest or "no releases published yet"
+        tag = " [UPDATE AVAILABLE]" if payload["update_available"] else ""
+        print(f"antigravity-updater  installed={__version__:14s} latest={lat_s}{tag}")
+        return 0
+
+    res = run_self_update(paths, force=args.force, release=rel)
+    status = res["status"]
+    if status == "no-release":
+        print(f"[OK] No GitHub Releases published yet (current: v{__version__}).")
+    elif status == "up-to-date":
+        print(f"[OK] antigravity-updater is already up to date (v{__version__}).")
+    elif status == "unmanaged":
+        print(
+            f"[INFO] antigravity-updater v{res['after']} is available ({res['url']}), "
+            f"but this copy is not a managed install in {paths.data_dir / 'src'}. "
+            "Update via git pull / pipx upgrade."
+        )
+    elif status == "updated":
+        print(f"[OK] antigravity-updater updated: v{res['before']} -> v{res['after']}")
     return 0
 
 
@@ -223,6 +276,25 @@ def cmd_check(args: argparse.Namespace, paths: Paths) -> int:
             elif args.notify or args.auto:
                 outdated_for_notify.append(f"{target.key.upper()} {cur} -> {latest}")
 
+    # Also check for a newer GitHub release of antigravity-updater itself
+    self_rel = None
+    if not args.no_self_check:
+        try:
+            self_rel = fetch_latest_self_release()
+        except RuntimeError:
+            self_rel = None
+
+    if self_rel and is_newer(self_rel.version, __version__):
+        if args.auto and bool(cfg.get("auto_self_update", True)) and is_managed_install(paths):
+            try:
+                res = run_self_update(paths, quiet=True, release=self_rel)
+                if res["status"] == "updated":
+                    auto_updated.append(f"antigravity-updater {res['after']}")
+            except Exception:
+                outdated_for_notify.append(f"updater {__version__} -> {self_rel.version}")
+        elif args.notify or args.auto:
+            outdated_for_notify.append(f"updater {__version__} -> {self_rel.version}")
+
     if auto_updated:
         send_notification(
             "Antigravity updated automatically",
@@ -244,6 +316,11 @@ def cmd_check(args: argparse.Namespace, paths: Paths) -> int:
             lat_s = item["latest"] or "unknown"
             tag = " [UPDATE AVAILABLE]" if item["update_available"] else ""
             print(f"{item['display_name']:20s} installed={cur_s:14s} latest={lat_s}{tag}")
+        if self_rel and is_newer(self_rel.version, __version__):
+            print(
+                f"{'antigravity-updater':20s} installed={__version__:14s} "
+                f"latest={self_rel.version} [UPDATE AVAILABLE]"
+            )
 
     return 0
 
@@ -358,7 +435,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_upd.add_argument("--force", action="store_true", help="Re-download and reinstall even if up to date")
     p_upd.add_argument("--pin", action="store_true", help="Pin to GNOME Dash favorites (GNOME only)")
     p_upd.add_argument("--no-rollback", action="store_true", help="Do not keep a .prev rollback copy")
+    p_upd.add_argument("--no-self-update", action="store_true", help="Skip checking GitHub Releases for updater self-update")
     p_upd.set_defaults(func=cmd_update)
+
+    # self-update
+    p_self = sub.add_parser("self-update", help="Update antigravity-updater itself from GitHub Releases")
+    p_self.add_argument("--check", action="store_true", help="Only check for a newer GitHub Release")
+    p_self.add_argument("--json", action="store_true", help="Output JSON (with --check)")
+    p_self.add_argument("--force", action="store_true", help="Reinstall even if already on latest release")
+    p_self.set_defaults(func=cmd_self_update)
 
     # check
     p_chk = sub.add_parser("check", help="Check installed vs latest official versions")
@@ -370,6 +455,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Silently auto-update if app is not running (otherwise send a notification)",
     )
+    p_chk.add_argument("--no-self-check", action="store_true", help="Skip checking GitHub Releases for updater updates")
     p_chk.set_defaults(func=cmd_check)
 
     # status

@@ -1,5 +1,7 @@
 """Unit tests for pure-Python Electron ASAR parsing and version inspection."""
 
+from __future__ import annotations
+
 import json
 import struct
 import tempfile

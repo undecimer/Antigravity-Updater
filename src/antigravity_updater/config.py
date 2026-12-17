@@ -129,6 +129,7 @@ class Paths:
 
 DEFAULT_CONFIG: Dict[str, object] = {
     "keep_rollback": True,
+    "auto_self_update": True,
     "pin_gnome_dash": False,
     "wayland_ozone_hint": True,
     "extra_flags": {
