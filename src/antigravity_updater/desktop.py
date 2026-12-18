@@ -121,7 +121,7 @@ def render_desktop_entry(
     extra_flags: Sequence[str] = (),
 ) -> str:
     """Render a FreeDesktop-compliant .desktop file for `target`."""
-    binary = paths.install_dir(target) / target.binary_relpath
+    binary = target.resolve_binary(paths.install_dir(target))
     exec_parts: List[str] = [shlex.quote(str(binary))]
     if target.supports_wayland_hint and wayland_ozone_hint:
         exec_parts.append("--ozone-platform-hint=auto")
@@ -168,7 +168,7 @@ def render_desktop_entry(
 def install_cli_symlink(paths: Paths, target: TargetSpec) -> Path:
     """Create or refresh the ~/.local/bin/<cli_name> symlink."""
     paths.bin_dir.mkdir(parents=True, exist_ok=True)
-    target_bin = paths.install_dir(target) / target.cli_relpath
+    target_bin = target.resolve_cli(paths.install_dir(target))
     link = paths.cli_symlink(target)
     if link.is_symlink() or link.exists():
         link.unlink()

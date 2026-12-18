@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "antigravity-updater"
-version = "0.1.1"
+version = "0.1.2"
 description = "Cross-distro Linux installer, atomic updater, and desktop integrator for Google Antigravity App and IDE"
 readme = "README.md"
 license = { file = "LICENSE" }

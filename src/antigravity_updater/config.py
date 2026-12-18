@@ -29,6 +29,30 @@ class TargetSpec:
     mime_types: tuple[str, ...]
     keywords: tuple[str, ...]
     supports_wayland_hint: bool
+    binary_aliases: tuple[str, ...] = ()
+    cli_aliases: tuple[str, ...] = ()
+
+    def candidate_binary_names(self) -> tuple[str, ...]:
+        names = [Path(self.binary_relpath).name]
+        for alias in self.binary_aliases:
+            name = Path(alias).name
+            if name not in names:
+                names.append(name)
+        return tuple(names)
+
+    def resolve_binary(self, install_dir: Path) -> Path:
+        for rel in (self.binary_relpath, *self.binary_aliases):
+            candidate = install_dir / rel
+            if candidate.is_file():
+                return candidate
+        return install_dir / self.binary_relpath
+
+    def resolve_cli(self, install_dir: Path) -> Path:
+        for rel in (self.cli_relpath, *self.cli_aliases):
+            candidate = install_dir / rel
+            if candidate.is_file():
+                return candidate
+        return install_dir / self.cli_relpath
 
 
 TARGETS: Dict[str, TargetSpec] = {
@@ -38,8 +62,10 @@ TARGETS: Dict[str, TargetSpec] = {
         generic_name="AI Development Platform",
         comment="Agentic Desktop Application by Google",
         install_dirname="antigravity",
-        binary_relpath="antigravity",
-        cli_relpath="antigravity",
+        binary_relpath="antigravity-app",
+        cli_relpath="antigravity-app",
+        binary_aliases=("antigravity",),
+        cli_aliases=("antigravity",),
         cli_name="antigravity",
         desktop_filename="antigravity.desktop",
         wm_class="antigravity",

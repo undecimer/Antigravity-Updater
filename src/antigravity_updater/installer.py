@@ -70,14 +70,16 @@ def safe_extract_tar_gz(archive_path: Path, dest_dir: Path) -> None:
 
 def locate_extracted_root(extract_dir: Path, target: TargetSpec) -> Path:
     """Find the directory inside `extract_dir` containing the target executable."""
-    binary_name = Path(target.binary_relpath).name
+    candidates = target.candidate_binary_names()
     for root, _dirs, files in os.walk(extract_dir):
-        if binary_name in files:
-            candidate = Path(root) / binary_name
-            if os.access(candidate, os.X_OK):
-                return Path(root)
+        for binary_name in candidates:
+            if binary_name in files:
+                candidate = Path(root) / binary_name
+                if os.access(candidate, os.X_OK):
+                    return Path(root)
+    expected = ", ".join(f"'{name}'" for name in candidates)
     raise InstallError(
-        f"Could not find executable '{binary_name}' after extracting archive in {extract_dir}"
+        f"Could not find executable ({expected}) after extracting archive in {extract_dir}"
     )
 
 

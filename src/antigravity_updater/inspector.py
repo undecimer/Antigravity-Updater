@@ -122,7 +122,7 @@ def get_install_summary(paths: Paths, target: TargetSpec) -> Dict[str, object]:
     """Collect a structured status dictionary for a target."""
     inst_dir = paths.install_dir(target)
     prev_dir = paths.prev_dir(target)
-    binary = inst_dir / target.binary_relpath
+    binary = target.resolve_binary(inst_dir)
     return {
         "target": target.key,
         "display_name": target.display_name,

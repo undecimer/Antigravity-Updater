@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 from antigravity_updater.config import TARGETS, Paths
-from antigravity_updater.inspector import get_installed_version
+from antigravity_updater.desktop import install_cli_symlink, render_desktop_entry
+from antigravity_updater.inspector import get_install_summary, get_installed_version
 from antigravity_updater.installer import (
     InstallError,
     acquire_lock,
@@ -20,11 +21,11 @@ from antigravity_updater.installer import (
 from tests.test_inspector import build_synthetic_asar
 
 
-def make_app_tarball(dest: Path, version: str) -> None:
+def make_app_tarball(dest: Path, version: str, binary_name: str = "antigravity-app") -> None:
     with tempfile.TemporaryDirectory() as work:
         root = Path(work) / "Antigravity-x64"
         root.mkdir()
-        exe = root / "antigravity"
+        exe = root / binary_name
         exe.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
         exe.chmod(0o755)
         build_synthetic_asar(
@@ -59,6 +60,33 @@ class TestInstaller(unittest.TestCase):
 
                 self.assertTrue(remove_target_files(paths, TARGETS["app"]))
                 self.assertIsNone(get_installed_version(paths, TARGETS["app"]))
+
+    def test_supports_legacy_and_renamed_app_binary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = Paths.from_env({"HOME": tmp})
+            legacy_tar = Path(tmp) / "v2.38.0.tar.gz"
+            new_tar = Path(tmp) / "v2.42.0.tar.gz"
+            make_app_tarball(legacy_tar, "2.38.0", binary_name="antigravity")
+            make_app_tarball(new_tar, "2.42.0", binary_name="antigravity-app")
+
+            target = TARGETS["app"]
+            with acquire_lock(paths):
+                self.assertEqual(install_from_archive(legacy_tar, paths, target), "2.38.0")
+                self.assertTrue(get_install_summary(paths, target)["installed"])
+                link = install_cli_symlink(paths, target)
+                self.assertEqual(link.resolve().name, "antigravity")
+                self.assertIn("/antigravity %U", render_desktop_entry(paths, target))
+
+                self.assertEqual(install_from_archive(new_tar, paths, target), "2.42.0")
+                self.assertTrue(get_install_summary(paths, target)["installed"])
+                link = install_cli_symlink(paths, target)
+                self.assertEqual(link.resolve().name, "antigravity-app")
+                self.assertIn("/antigravity-app %U", render_desktop_entry(paths, target))
+
+                self.assertEqual(rollback_target(paths, target), "2.38.0")
+                self.assertTrue(get_install_summary(paths, target)["installed"])
+                link = install_cli_symlink(paths, target)
+                self.assertEqual(link.resolve().name, "antigravity")
 
     def test_rejects_tar_slip_path_traversal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
