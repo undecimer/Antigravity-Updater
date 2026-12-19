@@ -35,7 +35,21 @@ class TestDesktopAndScheduler(unittest.TestCase):
 
             written = install_desktop_entry(paths, TARGETS["app"])
             self.assertTrue(written.is_file())
-            self.assertIn("StartupWMClass=antigravity", written.read_text(encoding="utf-8"))
+            self.assertIn("StartupWMClass=antigravity-app\n", written.read_text(encoding="utf-8"))
+
+            # Legacy v2.38.0 binary layout keeps StartupWMClass=antigravity
+            app_dir = paths.install_dir(TARGETS["app"])
+            app_dir.mkdir(parents=True, exist_ok=True)
+            legacy_bin = app_dir / "antigravity"
+            legacy_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+            legacy_entry = render_desktop_entry(paths, TARGETS["app"])
+            self.assertIn("StartupWMClass=antigravity\n", legacy_entry)
+
+            # Modern v2.42.0+ binary layout uses StartupWMClass=antigravity-app
+            modern_bin = app_dir / "antigravity-app"
+            modern_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+            modern_entry = render_desktop_entry(paths, TARGETS["app"])
+            self.assertIn("StartupWMClass=antigravity-app\n", modern_entry)
 
     def test_app_icon_extraction(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

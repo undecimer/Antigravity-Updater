@@ -54,6 +54,10 @@ class TargetSpec:
                 return candidate
         return install_dir / self.cli_relpath
 
+    def resolve_wm_class(self, install_dir: Path) -> str:
+        """Resolve StartupWMClass / Wayland app_id matching the installed binary."""
+        return self.resolve_binary(install_dir).name or self.wm_class
+
 
 TARGETS: Dict[str, TargetSpec] = {
     "app": TargetSpec(
@@ -68,7 +72,7 @@ TARGETS: Dict[str, TargetSpec] = {
         cli_aliases=("antigravity",),
         cli_name="antigravity",
         desktop_filename="antigravity.desktop",
-        wm_class="antigravity",
+        wm_class="antigravity-app",
         icon_name="antigravity",
         url_scheme="antigravity",
         mime_types=("x-scheme-handler/antigravity",),

@@ -121,7 +121,9 @@ def render_desktop_entry(
     extra_flags: Sequence[str] = (),
 ) -> str:
     """Render a FreeDesktop-compliant .desktop file for `target`."""
-    binary = target.resolve_binary(paths.install_dir(target))
+    inst_dir = paths.install_dir(target)
+    binary = target.resolve_binary(inst_dir)
+    wm_class = target.resolve_wm_class(inst_dir)
     exec_parts: List[str] = [shlex.quote(str(binary))]
     if target.supports_wayland_hint and wayland_ozone_hint:
         exec_parts.append("--ozone-platform-hint=auto")
@@ -145,7 +147,7 @@ def render_desktop_entry(
         "Categories=Development;IDE;",
         f"Keywords={';'.join(target.keywords)};",
         "StartupNotify=true",
-        f"StartupWMClass={target.wm_class}",
+        f"StartupWMClass={wm_class}",
         f"MimeType={';'.join(target.mime_types)};",
     ]
 
