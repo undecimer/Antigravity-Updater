@@ -19,7 +19,7 @@ usage() {
 Usage: install.sh [OPTIONS]
 
 Options:
-  --install <app|ide|all>   Immediately install Antigravity App and/or IDE after setup
+  --install <app|ide|cli|all> Immediately install Antigravity App, IDE, and/or CLI after setup
   --timer-mode <notify|auto> Background timer mode (default: notify)
   --interval <daily|weekly>  Timer interval (default: daily)
   --no-timer                Do not enable the background update timer
@@ -104,3 +104,4 @@ echo "Done! Try:"
 echo "  antigravity-updater status"
 echo "  antigravity-updater doctor"
 echo "  antigravity-updater install all"
+echo "  antigravity-updater install cli"

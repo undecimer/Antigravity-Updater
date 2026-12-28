@@ -7,7 +7,13 @@ import unittest
 from pathlib import Path
 
 from antigravity_updater.config import TARGETS, Paths
-from antigravity_updater.desktop import install_desktop_entry, install_icons, render_desktop_entry
+from antigravity_updater.desktop import (
+    install_desktop_entry,
+    install_icons,
+    pin_to_gnome_dash,
+    remove_desktop_integration,
+    render_desktop_entry,
+)
 from antigravity_updater.scheduler import (
     CRON_MARKER,
     render_systemd_service,
@@ -66,6 +72,17 @@ class TestDesktopAndScheduler(unittest.TestCase):
             icons = install_icons(paths, TARGETS["app"])
             self.assertEqual(len(icons), 1)
             self.assertEqual(icons[0].read_bytes(), png)
+
+    def test_cli_target_desktop_noops(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = Paths.from_env({"HOME": tmp})
+            cli = TARGETS["cli"]
+            self.assertEqual(install_icons(paths, cli), [])
+            self.assertIsNone(install_desktop_entry(paths, cli))
+            self.assertFalse(pin_to_gnome_dash(cli))
+            # Must not touch applications dir
+            remove_desktop_integration(paths, cli)
+            self.assertFalse(paths.applications_dir.exists())
 
     def test_systemd_and_crontab_rendering(self) -> None:
         svc_notify = render_systemd_service("/usr/local/bin/antigravity-updater", "notify")

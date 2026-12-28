@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import struct
+import subprocess
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -84,6 +86,31 @@ def get_version_in_dir(install_dir: Path, target: TargetSpec) -> Optional[str]:
         except (OSError, json.JSONDecodeError):
             return None
 
+    version_file = install_dir / ".antigravity-version"
+    if version_file.is_file():
+        try:
+            raw_ver = version_file.read_text(encoding="utf-8").strip()
+            if raw_ver:
+                return raw_ver
+        except OSError:
+            pass
+
+    if target.key == "cli":
+        binary = target.resolve_binary(install_dir)
+        if binary.is_file() and os.access(binary, os.X_OK):
+            try:
+                res = subprocess.run(
+                    [str(binary), "--version"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                match = re.search(r"(\d+\.\d+\.\d+)", (res.stdout or "") + "\n" + (res.stderr or ""))
+                if match:
+                    return match.group(1)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+
     return None
 
 
@@ -123,6 +150,9 @@ def get_install_summary(paths: Paths, target: TargetSpec) -> Dict[str, object]:
     inst_dir = paths.install_dir(target)
     prev_dir = paths.prev_dir(target)
     binary = target.resolve_binary(inst_dir)
+    has_desktop = target.has_desktop_entry
+    desktop_file_str = str(paths.desktop_file(target)) if has_desktop else None
+    desktop_present = paths.desktop_file(target).is_file() if has_desktop else True
     return {
         "target": target.key,
         "display_name": target.display_name,
@@ -132,8 +162,9 @@ def get_install_summary(paths: Paths, target: TargetSpec) -> Dict[str, object]:
         "rollback_available": prev_dir.is_dir(),
         "rollback_version": get_version_in_dir(prev_dir, target) if prev_dir.is_dir() else None,
         "running": is_target_running(paths, target),
-        "desktop_file": str(paths.desktop_file(target)),
-        "desktop_present": paths.desktop_file(target).is_file(),
+        "has_desktop_entry": has_desktop,
+        "desktop_file": desktop_file_str,
+        "desktop_present": desktop_present,
         "cli_symlink": str(paths.cli_symlink(target)),
         "cli_present": paths.cli_symlink(target).exists(),
     }

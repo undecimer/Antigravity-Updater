@@ -1,8 +1,17 @@
 """Unit tests for upstream HTML release parsing and version comparison."""
 
+import hashlib
+import tempfile
 import unittest
+from pathlib import Path
 
-from antigravity_updater.upstream import is_newer, parse_releases_from_html, parse_version_tuple
+from antigravity_updater.upstream import (
+    is_newer,
+    parse_cli_manifest,
+    parse_releases_from_html,
+    parse_version_tuple,
+    verify_sha512,
+)
 
 SAMPLE_HTML = """
 <html><body>
@@ -38,6 +47,31 @@ class TestUpstream(unittest.TestCase):
         self.assertTrue(is_newer("2.41.2", None))
         self.assertFalse(is_newer("2.41.2", "2.41.2"))
         self.assertFalse(is_newer("2.37.0", "2.41.2"))
+
+    def test_parse_cli_manifest(self) -> None:
+        payload = {
+            "version": "1.6.4",
+            "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4/linux-x64/cli_linux_x64.tar.gz",
+            "sha512": "ABCDEF01",
+        }
+        rel = parse_cli_manifest(payload, "linux-x64")
+        self.assertIsNotNone(rel)
+        assert rel is not None
+        self.assertEqual(rel.target_key, "cli")
+        self.assertEqual(rel.version, "1.6.4")
+        self.assertEqual(rel.sha512, "abcdef01")
+        self.assertIsNone(parse_cli_manifest({"version": "1.6.4"}, "linux-x64"))
+
+    def test_verify_sha512(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "cli.tar.gz"
+            data = b"antigravity-cli-binary-test"
+            p.write_bytes(data)
+            expected = hashlib.sha512(data).hexdigest()
+            verify_sha512(p, expected)
+            verify_sha512(p, expected.upper())
+            with self.assertRaises(RuntimeError):
+                verify_sha512(p, "0" * 128)
 
 
 if __name__ == "__main__":

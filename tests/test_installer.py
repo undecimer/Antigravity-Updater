@@ -36,6 +36,15 @@ def make_app_tarball(dest: Path, version: str, binary_name: str = "antigravity-a
             tf.add(root, arcname="Antigravity-x64")
 
 
+def make_cli_tarball(dest: Path, version: str, binary_name: str = "antigravity") -> None:
+    with tempfile.TemporaryDirectory() as work:
+        exe = Path(work) / binary_name
+        exe.write_text(f"#!/bin/sh\necho 'Antigravity CLI {version}'\n", encoding="utf-8")
+        exe.chmod(0o755)
+        with tarfile.open(dest, "w:gz") as tf:
+            tf.add(exe, arcname=binary_name)
+
+
 class TestInstaller(unittest.TestCase):
     def test_install_update_rollback_uninstall_cycle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -87,6 +96,38 @@ class TestInstaller(unittest.TestCase):
                 self.assertTrue(get_install_summary(paths, target)["installed"])
                 link = install_cli_symlink(paths, target)
                 self.assertEqual(link.resolve().name, "antigravity")
+
+    def test_cli_install_version_stamp_symlink_and_rollback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = Paths.from_env({"HOME": tmp})
+            t1 = Path(tmp) / "cli-v1.tar.gz"
+            t2 = Path(tmp) / "cli-v2.tar.gz"
+            make_cli_tarball(t1, "1.6.3")
+            make_cli_tarball(t2, "1.6.4")
+
+            target = TARGETS["cli"]
+            with acquire_lock(paths):
+                v1 = install_from_archive(t1, paths, target, keep_rollback=True, expected_version="1.6.3")
+                self.assertEqual(v1, "1.6.3")
+                link = install_cli_symlink(paths, target)
+                self.assertEqual(link.name, "agy")
+                self.assertEqual(link.resolve(), paths.install_dir(target) / "antigravity")
+                self.assertTrue((paths.install_dir(target) / "agy").is_symlink())
+                summary = get_install_summary(paths, target)
+                self.assertTrue(summary["installed"])
+                self.assertFalse(summary["has_desktop_entry"])
+                self.assertIsNone(summary["desktop_file"])
+
+                v2 = install_from_archive(t2, paths, target, keep_rollback=True, expected_version="1.6.4")
+                self.assertEqual(v2, "1.6.4")
+                self.assertEqual(get_installed_version(paths, target), "1.6.4")
+
+                rolled = rollback_target(paths, target)
+                self.assertEqual(rolled, "1.6.3")
+                self.assertEqual(get_installed_version(paths, target), "1.6.3")
+
+                self.assertTrue(remove_target_files(paths, target))
+                self.assertIsNone(get_installed_version(paths, target))
 
     def test_rejects_tar_slip_path_traversal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

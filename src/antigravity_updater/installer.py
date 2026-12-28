@@ -88,6 +88,7 @@ def install_from_archive(
     paths: Paths,
     target: TargetSpec,
     keep_rollback: bool = True,
+    expected_version: Optional[str] = None,
 ) -> Optional[str]:
     """
     Atomically install or replace `target` from a local .tar.gz archive.
@@ -103,6 +104,19 @@ def install_from_archive(
         extract_dir = staging_parent / "extracted"
         safe_extract_tar_gz(archive_path, extract_dir)
         new_root = locate_extracted_root(extract_dir, target)
+
+        if target.key == "cli":
+            antigravity_bin = new_root / "antigravity"
+            agy_alias = new_root / "agy"
+            if antigravity_bin.is_file() and not agy_alias.exists() and not agy_alias.is_symlink():
+                agy_alias.symlink_to("antigravity")
+
+        if expected_version and expected_version.strip():
+            if get_version_in_dir(new_root, target) is None:
+                (new_root / ".antigravity-version").write_text(
+                    f"{expected_version.strip()}\n",
+                    encoding="utf-8",
+                )
 
         install_dir = paths.install_dir(target)
         prev_dir = paths.prev_dir(target)

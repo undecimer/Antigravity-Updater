@@ -31,6 +31,7 @@ class TargetSpec:
     supports_wayland_hint: bool
     binary_aliases: tuple[str, ...] = ()
     cli_aliases: tuple[str, ...] = ()
+    has_desktop_entry: bool = True
 
     def candidate_binary_names(self) -> tuple[str, ...]:
         names = [Path(self.binary_relpath).name]
@@ -95,6 +96,26 @@ TARGETS: Dict[str, TargetSpec] = {
         mime_types=("x-scheme-handler/antigravity-ide", "inode/directory"),
         keywords=("Google", "Antigravity", "IDE", "Code", "Editor", "AI", "Agent", "Gemini", "Development"),
         supports_wayland_hint=True,
+    ),
+    "cli": TargetSpec(
+        key="cli",
+        display_name="Antigravity CLI",
+        generic_name="AI Terminal Agent",
+        comment="Terminal-based AI coding agent by Google (agy)",
+        install_dirname="antigravity-cli",
+        binary_relpath="antigravity",
+        cli_relpath="antigravity",
+        binary_aliases=("agy",),
+        cli_aliases=("agy",),
+        cli_name="agy",
+        desktop_filename="",
+        wm_class="",
+        icon_name="",
+        url_scheme="",
+        mime_types=(),
+        keywords=(),
+        supports_wayland_hint=False,
+        has_desktop_entry=False,
     ),
 }
 
@@ -165,6 +186,7 @@ DEFAULT_CONFIG: Dict[str, object] = {
     "extra_flags": {
         "app": [],
         "ide": [],
+        "cli": [],
     },
     "timer_mode": "notify",
     "timer_interval": "daily",
@@ -197,6 +219,15 @@ def detect_arch(machine: Optional[str] = None) -> str:
     if m in ("aarch64", "arm64"):
         return "linux-arm"
     raise RuntimeError(f"Unsupported CPU architecture for Antigravity Linux builds: {m}")
+
+
+def detect_cli_manifest_platform(arch: str) -> str:
+    """Map internal release arch slug to the official Antigravity CLI manifest platform name."""
+    if arch == "linux-x64":
+        return "linux_amd64"
+    if arch == "linux-arm":
+        return "linux_arm64"
+    raise RuntimeError(f"Unsupported architecture for Antigravity CLI manifest: {arch}")
 
 
 def detect_distro() -> str:

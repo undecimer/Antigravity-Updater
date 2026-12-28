@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import sys
 import time
@@ -12,8 +14,12 @@ from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 from . import __version__
+from .config import detect_cli_manifest_platform
 
 DOWNLOAD_PAGE_URL = "https://antigravity.google/download?os=linux"
+CLI_MANIFEST_BASE_URL = (
+    "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
+)
 USER_AGENT = f"antigravity-updater/{__version__} (+https://github.com/undecimer/Antigravity-Updater)"
 
 # Regexes matching Google's official download endpoints for x64 and arm64
@@ -33,6 +39,7 @@ class ReleaseInfo:
     version: str
     url: str
     arch: str
+    sha512: Optional[str] = None
 
 
 def parse_version_tuple(version: Optional[str]) -> Tuple[int, ...]:
@@ -81,13 +88,85 @@ def parse_releases_from_html(html: str, arch: str) -> Dict[str, ReleaseInfo]:
     return releases
 
 
+def parse_cli_manifest(payload: dict, arch: str) -> Optional[ReleaseInfo]:
+    """Parse an official Antigravity CLI manifest JSON payload into ReleaseInfo."""
+    if not isinstance(payload, dict):
+        return None
+    version = str(payload.get("version") or "").strip()
+    url = str(payload.get("url") or "").strip()
+    if not version or not url:
+        return None
+    sha_raw = payload.get("sha512")
+    sha512 = str(sha_raw).strip().lower() if sha_raw else None
+    return ReleaseInfo(
+        target_key="cli",
+        version=version,
+        url=url,
+        arch=arch,
+        sha512=sha512,
+    )
+
+
+def fetch_cli_release(
+    arch: str,
+    timeout: float = 15.0,
+    retries: int = 2,
+    manifest_base_url: str = CLI_MANIFEST_BASE_URL,
+) -> Optional[ReleaseInfo]:
+    """Fetch official Antigravity CLI release manifest with retry backoff."""
+    platform_slug = detect_cli_manifest_platform(arch)
+    manifest_url = f"{manifest_base_url.rstrip('/')}/{platform_slug}.json"
+    last_err: Optional[Exception] = None
+    for attempt in range(retries + 1):
+        try:
+            req = urllib.request.Request(
+                manifest_url,
+                headers={
+                    "User-Agent": USER_AGENT,
+                    "Accept": "application/json",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            rel = parse_cli_manifest(payload, arch)
+            if rel is None:
+                raise RuntimeError(f"Malformed CLI manifest received from {manifest_url}")
+            return rel
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            last_err = exc
+            if attempt < retries:
+                time.sleep(1.5 * (attempt + 1))
+    raise RuntimeError(f"Failed to fetch CLI release manifest from {manifest_url}: {last_err}")
+
+
+def verify_sha512(file_path: Path, expected_sha512: str) -> None:
+    """Stream-verify SHA-512 checksum of `file_path` against `expected_sha512`."""
+    expected = expected_sha512.strip().lower()
+    if not expected:
+        return
+    h = hashlib.sha512()
+    with file_path.open("rb") as fh:
+        while True:
+            chunk = fh.read(256 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    actual = h.hexdigest().lower()
+    if actual != expected:
+        raise RuntimeError(
+            f"SHA-512 checksum mismatch for {file_path.name}: expected {expected}, got {actual}"
+        )
+
+
 def fetch_latest_releases(
     arch: str,
     timeout: float = 20.0,
     retries: int = 2,
     download_page_url: str = DOWNLOAD_PAGE_URL,
+    cli_manifest_base_url: str = CLI_MANIFEST_BASE_URL,
 ) -> Dict[str, ReleaseInfo]:
-    """Fetch official Antigravity Linux download page with retry backoff."""
+    """Fetch official Antigravity Linux App/IDE HTML releases and CLI JSON manifest."""
+    releases: Dict[str, ReleaseInfo] = {}
     last_err: Optional[Exception] = None
     for attempt in range(retries + 1):
         try:
@@ -98,16 +177,33 @@ def fetch_latest_releases(
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 html = resp.read().decode("utf-8", errors="ignore")
             releases = parse_releases_from_html(html, arch)
-            if not releases:
-                raise RuntimeError(
-                    f"No Antigravity Linux release URLs found for '{arch}' at {download_page_url}"
-                )
-            return releases
+            last_err = None
+            break
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             last_err = exc
             if attempt < retries:
                 time.sleep(1.5 * (attempt + 1))
-    raise RuntimeError(f"Failed to fetch release metadata from {download_page_url}: {last_err}")
+
+    # Also attempt fetching the official CLI manifest (non-fatal if App/IDE succeeded)
+    cli_err: Optional[Exception] = None
+    try:
+        cli_rel = fetch_cli_release(
+            arch,
+            timeout=min(timeout, 15.0),
+            retries=retries,
+            manifest_base_url=cli_manifest_base_url,
+        )
+        if cli_rel is not None:
+            releases["cli"] = cli_rel
+    except RuntimeError as exc:
+        cli_err = exc
+
+    if not releases:
+        detail = last_err or cli_err or "no release URLs found"
+        raise RuntimeError(
+            f"Failed to fetch release metadata from {download_page_url}: {detail}"
+        )
+    return releases
 
 
 def download_file(

@@ -86,9 +86,25 @@ def run_diagnostics(paths: Paths) -> List[CheckResult]:
             )
         )
 
-    # 6. Validate installed .desktop entries
+    # 6. Validate installed .desktop entries and CLI symlinks
     validator = shutil.which("desktop-file-validate")
     for target in TARGETS.values():
+        inst_dir = paths.install_dir(target)
+        binary = target.resolve_binary(inst_dir)
+        if binary.is_file():
+            link = paths.cli_symlink(target)
+            if link.exists() and os.access(link, os.X_OK):
+                results.append(CheckResult("OK", f"CLI symlink ({target.key})", f"OK: {link}"))
+            else:
+                results.append(
+                    CheckResult(
+                        "WARN",
+                        f"CLI symlink ({target.key})",
+                        f"Missing or broken symlink: {link} — run `antigravity-updater install {target.key} --force`.",
+                    )
+                )
+        if not target.has_desktop_entry:
+            continue
         df = paths.desktop_file(target)
         if not df.is_file():
             continue

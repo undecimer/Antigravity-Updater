@@ -77,6 +77,8 @@ def _resize_png_512(src: Path, dst: Path) -> bool:
 
 def install_icons(paths: Paths, target: TargetSpec) -> List[Path]:
     """Extract and install official icons into XDG hicolor icon theme directories."""
+    if not target.has_desktop_entry:
+        return []
     inst_dir = paths.install_dir(target)
     written: List[Path] = []
     icon_512_dir = paths.icons_dir / "512x512" / "apps"
@@ -183,8 +185,10 @@ def install_desktop_entry(
     target: TargetSpec,
     wayland_ozone_hint: bool = True,
     extra_flags: Sequence[str] = (),
-) -> Path:
+) -> Optional[Path]:
     """Write and register the XDG .desktop entry for `target`."""
+    if not target.has_desktop_entry:
+        return None
     paths.applications_dir.mkdir(parents=True, exist_ok=True)
     content = render_desktop_entry(
         paths,
@@ -210,7 +214,7 @@ def refresh_desktop_caches(paths: Paths, target: Optional[TargetSpec] = None) ->
         commands.append(["kbuildsycoca6", "--noincremental"])
     elif shutil.which("kbuildsycoca5"):
         commands.append(["kbuildsycoca5", "--noincremental"])
-    if target is not None and shutil.which("xdg-mime"):
+    if target is not None and target.has_desktop_entry and shutil.which("xdg-mime"):
         commands.append(
             [
                 "xdg-mime",
@@ -226,6 +230,8 @@ def refresh_desktop_caches(paths: Paths, target: Optional[TargetSpec] = None) ->
 
 def pin_to_gnome_dash(target: TargetSpec) -> bool:
     """Optionally pin `target.desktop_filename` to GNOME Shell favorite-apps (GNOME only)."""
+    if not target.has_desktop_entry:
+        return False
     de = detect_desktop_environment()["desktop"].lower()
     if "gnome" not in de or not shutil.which("gsettings"):
         return False
@@ -253,6 +259,8 @@ def pin_to_gnome_dash(target: TargetSpec) -> bool:
 
 def remove_desktop_integration(paths: Paths, target: TargetSpec) -> None:
     """Remove desktop entry and hicolor icons for `target` and refresh caches."""
+    if not target.has_desktop_entry:
+        return
     desktop_path = paths.desktop_file(target)
     if desktop_path.exists():
         desktop_path.unlink()

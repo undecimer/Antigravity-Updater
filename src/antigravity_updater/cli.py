@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -38,13 +39,13 @@ from .installer import (
 from .notify import send_notification
 from .scheduler import disable_timer, enable_timer, timer_status
 from .self_update import fetch_latest_self_release, is_managed_install, run_self_update
-from .upstream import download_file, fetch_latest_releases, is_newer
+from .upstream import download_file, fetch_latest_releases, is_newer, verify_sha512
 
 
 def _resolve_targets(choice: str, paths: Paths, installed_only: bool = False) -> List[TargetSpec]:
     if choice in TARGETS:
         return [TARGETS[choice]]
-    all_targets = [TARGETS["app"], TARGETS["ide"]]
+    all_targets = [TARGETS["app"], TARGETS["ide"], TARGETS["cli"]]
     if installed_only:
         installed = [t for t in all_targets if get_installed_version(paths, t) is not None]
         return installed if installed else all_targets
@@ -57,8 +58,10 @@ def _integrate_desktop(
     cfg: Dict[str, object],
     pin: bool = False,
 ) -> None:
-    install_icons(paths, target)
     install_cli_symlink(paths, target)
+    if not target.has_desktop_entry:
+        return
+    install_icons(paths, target)
     extra_map = cfg.get("extra_flags")
     extra_flags: Sequence[str] = ()
     if isinstance(extra_map, dict) and isinstance(extra_map.get(target.key), list):
@@ -68,6 +71,26 @@ def _integrate_desktop(
     refresh_desktop_caches(paths, target)
     if pin or bool(cfg.get("pin_gnome_dash", False)):
         pin_to_gnome_dash(target)
+
+
+def _post_install_cli_setup(paths: Paths, target: TargetSpec) -> None:
+    """Run upstream `agy install --dir <bin_dir>` softly and ensure managed symlink stays intact."""
+    if target.key != "cli":
+        return
+    symlink = paths.cli_symlink(target)
+    if not symlink.exists():
+        return
+    try:
+        subprocess.run(
+            [str(symlink), "install", "--dir", str(paths.bin_dir)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    # Keep ~/.local/bin/agy pointing at our atomically managed install dir
+    install_cli_symlink(paths, target)
 
 
 def _perform_install_or_update(
@@ -85,12 +108,13 @@ def _perform_install_or_update(
 
     if from_file is not None:
         if len(targets) != 1:
-            raise InstallError("--from-file requires selecting a single target ('app' or 'ide').")
+            raise InstallError("--from-file requires selecting a single target ('app', 'ide', or 'cli').")
         target = targets[0]
         cur = get_installed_version(paths, target)
         with acquire_lock(paths):
             new_ver = install_from_archive(from_file, paths, target, keep_rollback=keep_rollback)
             _integrate_desktop(paths, target, cfg, pin=pin)
+            _post_install_cli_setup(paths, target)
         results[target.key] = {"before": cur, "after": new_ver, "status": "installed"}
         if not quiet:
             print(f"[OK] {target.display_name} installed from {from_file} (version {new_ver or 'unknown'}).")
@@ -123,8 +147,19 @@ def _perform_install_or_update(
             with tempfile.TemporaryDirectory(dir=str(paths.cache_dir)) as tmp_dl:
                 archive = Path(tmp_dl) / f"{target.install_dirname}-{rel.version}.tar.gz"
                 download_file(rel.url, archive, show_progress=not quiet)
-                new_ver = install_from_archive(archive, paths, target, keep_rollback=keep_rollback)
+                if rel.sha512:
+                    if not quiet:
+                        print("  Verifying SHA-512 checksum...")
+                    verify_sha512(archive, rel.sha512)
+                new_ver = install_from_archive(
+                    archive,
+                    paths,
+                    target,
+                    keep_rollback=keep_rollback,
+                    expected_version=rel.version,
+                )
                 _integrate_desktop(paths, target, cfg, pin=pin)
+                _post_install_cli_setup(paths, target)
 
             status = "installed" if cur is None else "updated"
             results[target.key] = {"before": cur, "after": new_ver or rel.version, "status": status}
@@ -326,7 +361,10 @@ def cmd_check(args: argparse.Namespace, paths: Paths) -> int:
 
 
 def cmd_status(args: argparse.Namespace, paths: Paths) -> int:
-    summaries = [get_install_summary(paths, t) for t in (TARGETS["app"], TARGETS["ide"])]
+    summaries = [
+        get_install_summary(paths, t)
+        for t in (TARGETS["app"], TARGETS["ide"], TARGETS["cli"])
+    ]
     sched = timer_status(paths)
     payload = {
         "updater_version": __version__,
@@ -347,7 +385,8 @@ def cmd_status(args: argparse.Namespace, paths: Paths) -> int:
         print(f"  {s['display_name']:20s} {state}{run_tag}{rb_tag}")
         if s["installed"]:
             print(f"    dir:     {s['install_dir']}")
-            print(f"    desktop: {'OK' if s['desktop_present'] else 'missing'} ({s['desktop_file']})")
+            if s.get("has_desktop_entry", True):
+                print(f"    desktop: {'OK' if s['desktop_present'] else 'missing'} ({s['desktop_file']})")
             print(f"    cli:     {'OK' if s['cli_present'] else 'missing'} ({s['cli_symlink']})")
     print("-" * 60)
     print(f"  Timer: {'active' if sched['active'] else 'inactive'} ({sched['backend']})")
@@ -420,8 +459,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     # install
-    p_inst = sub.add_parser("install", help="Freshly install Antigravity App and/or IDE")
-    p_inst.add_argument("target", nargs="?", default="app", choices=("app", "ide", "all"))
+    p_inst = sub.add_parser("install", help="Freshly install Antigravity App, IDE, and/or CLI (agy)")
+    p_inst.add_argument("target", nargs="?", default="app", choices=("app", "ide", "cli", "all"))
     p_inst.add_argument("--from-file", help="Install offline from a local .tar.gz archive")
     p_inst.add_argument("--pin", action="store_true", help="Pin to GNOME Dash favorites (GNOME only)")
     p_inst.add_argument("--no-wayland-hint", action="store_true", help="Do not add --ozone-platform-hint=auto to IDE")
@@ -430,8 +469,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_inst.set_defaults(func=cmd_install)
 
     # update
-    p_upd = sub.add_parser("update", help="Atomically update installed Antigravity App and/or IDE")
-    p_upd.add_argument("target", nargs="?", default="all", choices=("app", "ide", "all"))
+    p_upd = sub.add_parser("update", help="Atomically update installed Antigravity App, IDE, and/or CLI")
+    p_upd.add_argument("target", nargs="?", default="all", choices=("app", "ide", "cli", "all"))
     p_upd.add_argument("--force", action="store_true", help="Re-download and reinstall even if up to date")
     p_upd.add_argument("--pin", action="store_true", help="Pin to GNOME Dash favorites (GNOME only)")
     p_upd.add_argument("--no-rollback", action="store_true", help="Do not keep a .prev rollback copy")
@@ -447,7 +486,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # check
     p_chk = sub.add_parser("check", help="Check installed vs latest official versions")
-    p_chk.add_argument("target", nargs="?", default="all", choices=("app", "ide", "all"))
+    p_chk.add_argument("target", nargs="?", default="all", choices=("app", "ide", "cli", "all"))
     p_chk.add_argument("--json", action="store_true", help="Output machine-readable JSON")
     p_chk.add_argument("--notify", action="store_true", help="Send desktop notification if outdated")
     p_chk.add_argument(
@@ -465,7 +504,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # rollback
     p_rb = sub.add_parser("rollback", help="Roll back to the previous installed version")
-    p_rb.add_argument("target", choices=("app", "ide"))
+    p_rb.add_argument("target", choices=("app", "ide", "cli"))
     p_rb.set_defaults(func=cmd_rollback)
 
     # timer
@@ -491,7 +530,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # uninstall
     p_rm = sub.add_parser("uninstall", help="Remove Antigravity binaries and desktop entries")
-    p_rm.add_argument("target", choices=("app", "ide", "all"))
+    p_rm.add_argument("target", choices=("app", "ide", "cli", "all"))
     p_rm.set_defaults(func=cmd_uninstall)
 
     return parser

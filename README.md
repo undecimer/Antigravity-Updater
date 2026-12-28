@@ -4,15 +4,16 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](pyproject.toml)
 
-**Cross-distro Linux installer, atomic updater, and desktop integrator for Google Antigravity App and Antigravity IDE.**
+**Cross-distro Linux installer, atomic updater, and desktop integrator for Google Antigravity App, Antigravity IDE, and Antigravity CLI (`agy`).**
 
-Google currently distributes Linux builds of **Antigravity App** and **Antigravity IDE** only as raw `.tar.gz` archives — with no official `.rpm`/`.deb`/AUR/Flatpak repository or desktop integration. `antigravity-updater` fills that gap cleanly using **100% Python 3 standard library** (zero third-party dependencies, zero `sudo` required).
+Google currently distributes Linux builds of **Antigravity App** and **Antigravity IDE** only as raw `.tar.gz` archives — with no official `.rpm`/`.deb`/AUR/Flatpak repository or desktop integration — and **Antigravity CLI (`agy`)** via a separate bootstrap script. `antigravity-updater` unifies all three cleanly using **100% Python 3 standard library** (zero third-party dependencies, zero `sudo` required).
 
 ---
 
 ## Features
 
-- **Full lifecycle management:** `install`, `update`, `self-update`, `check`, `status`, `rollback`, `timer`, `doctor`, and `uninstall` for both **Antigravity App** and **Antigravity IDE**.
+- **Full lifecycle management:** `install`, `update`, `self-update`, `check`, `status`, `rollback`, `timer`, `doctor`, and `uninstall` for **Antigravity App**, **Antigravity IDE**, and **Antigravity CLI (`agy`)**.
+- **SHA-512 verified CLI installs:** Fetches Google's official Antigravity CLI release manifest (`linux_amd64` / `linux_arm64`), verifies the archive's SHA-512 checksum before installation, stamps version metadata, and links `~/.local/bin/agy` atomically with rollback support.
 - **Self-updating via GitHub Releases:** `antigravity-updater` detects new GitHub releases of itself, atomically updates managed installs with import verification & automatic rollback, and integrates into `update` and the daily background timer.
 - **Zero-`sudo`, XDG-native, immutable-distro friendly:** Installs cleanly under `~/.local/opt/`, `~/.local/bin/`, `~/.local/share/applications/`, and `~/.local/share/icons/hicolor/`. Works identically on Fedora, Arch, Debian, Ubuntu, openSUSE, Mint, Pop!_OS, Silverblue, Kinoite, Bazzite, and SteamOS.
 - **Both `x86_64` and `arm64` (`aarch64`):** Automatically detects CPU architecture and fetches official releases directly from `https://antigravity.google/download?os=linux`.
@@ -76,9 +77,10 @@ cd Antigravity-Updater
 ## CLI Reference
 
 ```bash
-# Freshly install App, IDE, or both (supports --pin on GNOME, --from-file for offline tarballs)
+# Freshly install App, IDE, CLI (agy), or all (supports --pin on GNOME, --from-file for offline tarballs)
 antigravity-updater install app
 antigravity-updater install ide
+antigravity-updater install cli
 antigravity-updater install all --pin
 
 # Atomically update installed Antigravity apps (and self-update the updater)
@@ -101,6 +103,7 @@ antigravity-updater status
 # Roll back immediately to the previous version if a release breaks
 antigravity-updater rollback app
 antigravity-updater rollback ide
+antigravity-updater rollback cli
 
 # Manage scheduled background checks (systemd user timer or cron fallback)
 antigravity-updater timer enable --interval daily --mode notify
@@ -130,7 +133,8 @@ Optional user config lives at `~/.config/antigravity-updater/config.json`:
   "wayland_ozone_hint": true,
   "extra_flags": {
     "app": [],
-    "ide": []
+    "ide": [],
+    "cli": []
   },
   "timer_mode": "notify",
   "timer_interval": "daily"
