@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banner.png" alt="Antigravity Updater">
+</p>
+
 # Antigravity-Updater
 
 [![CI](https://github.com/undecimer/Antigravity-Updater/actions/workflows/ci.yml/badge.svg)](https://github.com/undecimer/Antigravity-Updater/actions/workflows/ci.yml)
